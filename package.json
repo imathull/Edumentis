@@ -1,0 +1,30 @@
+{
+  "name": "lms",
+  "private": true,
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "turbo run lint",
+    "format": "prettier --write \"**/*.{ts,tsx,md}\"",
+    "check-types": "turbo run check-types",
+    "db:generate": "npm run db:generate -w @repo/db",
+    "db:migrate": "npm run db:migrate -w @repo/db",
+    "db:deploy": "npm run db:deploy -w @repo/db",
+    "db:push": "npm run db:push -w @repo/db",
+    "db:studio": "npm run db:studio -w @repo/db",
+    "clean": "rm -rf .turbo node_modules apps/*/node_modules apps/*/.next packages/*/node_modules packages/*/dist"
+  },
+  "devDependencies": {
+    "prettier": "^3.7.4",
+    "turbo": "^2.8.3",
+    "typescript": "5.9.2"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "packageManager": "npm@11.6.2",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
+}

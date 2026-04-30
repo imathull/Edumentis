@@ -1,0 +1,428 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+  engineType = "binary"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================
+// USER & AUTHENTICATION
+// ============================================
+
+model User {
+  id        String   @id @default(cuid())
+  clerkId   String   @unique // Clerk user ID
+  email     String   @unique
+  name      String?
+  role      UserRole @default(STUDENT)
+  imageUrl  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  courseProgress     UserCourseProgress[]
+  quizAttempts       QuizAttempt[]
+  lessonProgress     LessonProgress[]
+  assessmentAttempts AssessmentAttempt[]
+  tutorSessions      TutorSession[]
+  tutorConversations TutorConversation[]
+  coursesCreated     Course[]             @relation("CourseInstructor")
+
+  @@index([clerkId])
+  @@index([email])
+  @@index([role])
+}
+
+enum UserRole {
+  STUDENT
+  INSTRUCTOR
+  ADMIN
+}
+
+// ============================================
+// COURSE STRUCTURE
+// ============================================
+
+model Course {
+  id               String        @id @default(cuid())
+  title            String
+  slug             String        @unique
+  description      String?       @db.Text
+  shortDescription String?
+  imageUrl         String?
+  price            Float         @default(0)
+  status           CourseStatus  @default(DRAFT)
+  level            CourseLevel   @default(BEGINNER)
+  category         String?
+  duration         Int? // Total duration in minutes
+  instructorId     String
+  entryQuizId      String?       @unique
+  finalExamId      String?       @unique
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  publishedAt      DateTime?
+
+  // Relations
+  instructor       User                 @relation("CourseInstructor", fields: [instructorId], references: [id])
+  modules          Module[]
+  userProgress     UserCourseProgress[]
+  entryQuiz        Quiz?                @relation("EntryQuiz", fields: [entryQuizId], references: [id])
+  finalExam        Quiz?                @relation("FinalExam", fields: [finalExamId], references: [id])
+  quizzes          Quiz[]               @relation("CourseQuizzes")
+  assessmentAttempts AssessmentAttempt[]
+  tutorConversations TutorConversation[]
+
+  @@index([slug])
+  @@index([instructorId])
+  @@index([status])
+  @@index([category])
+}
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum CourseLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+model Module {
+  id          String      @id @default(cuid())
+  courseId    String
+  title       String
+  description String?     @db.Text
+  track       Track       @default(BOTH)
+  orderIndex  Int
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  // Relations
+  course  Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons Lesson[]
+
+  @@unique([courseId, orderIndex])
+  @@index([courseId])
+  @@index([track])
+}
+
+enum Track {
+  BASIC
+  ADVANCED
+  BOTH
+}
+
+model Lesson {
+  id          String       @id @default(cuid())
+  moduleId    String
+  title       String
+  description String?      @db.Text
+  content     String       @db.Text
+  track       Track        @default(BOTH)
+  lessonType  LessonType   @default(TEXT)
+  videoUrl    String?
+  duration    Int? // Duration in minutes
+  orderIndex  Int
+  isFree      Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  // Relations
+  module         Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  userProgress   LessonProgress[]
+  attachments    Attachment[]
+  quiz           Quiz?            // One-to-one relation with Quiz
+  tutorConversations TutorConversation[]
+
+  @@unique([moduleId, orderIndex])
+  @@index([moduleId])
+  @@index([track])
+}
+
+enum LessonType {
+  TEXT
+  VIDEO
+  INTERACTIVE
+  CODING
+}
+
+model Attachment {
+  id        String   @id @default(cuid())
+  lessonId  String
+  name      String
+  url       String
+  fileType  String
+  fileSize  Int? // Size in bytes
+  createdAt DateTime @default(now())
+
+  // Relations
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId])
+}
+
+// ============================================
+// PROGRESS TRACKING
+// ============================================
+
+model UserCourseProgress {
+  id             String    @id @default(cuid())
+  userId         String
+  courseId       String
+  enrolledTrack  Track
+  progressPercent Int       @default(0)
+  isCompleted    Boolean   @default(false)
+  certificateUrl String?
+  enrolledAt     DateTime  @default(now())
+  completedAt    DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  // Relations
+  user   User   @relation(fields: [userId], references: [id])
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+  @@index([userId])
+  @@index([courseId])
+  @@index([enrolledTrack])
+}
+
+model LessonProgress {
+  id          String    @id @default(cuid())
+  userId      String
+  lessonId    String
+  isCompleted Boolean   @default(false)
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  user   User   @relation(fields: [userId], references: [id])
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lessonId])
+  @@index([userId])
+  @@index([lessonId])
+}
+
+// ============================================
+// QUIZZES & ASSESSMENTS
+// ============================================
+
+model Quiz {
+  id               String     @id @default(cuid())
+  courseId         String?
+  lessonId         String?    @unique // Link to lesson for lesson quizzes
+  title            String
+  description      String?    @db.Text
+  quizType         QuizType
+  passingScore     Int        @default(70)
+  maxAttempts      Int        @default(1)
+  timeLimit        Int? // Time limit in minutes
+  isRandomized     Boolean    @default(false)
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  // Relations
+  course            Course?        @relation("CourseQuizzes", fields: [courseId], references: [id], onDelete: Cascade)
+  lesson            Lesson?        @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  entryQuizCourse   Course?        @relation("EntryQuiz")
+  finalExamCourse   Course?        @relation("FinalExam")
+  questions         Question[]
+  attempts          QuizAttempt[]
+
+  @@index([courseId])
+  @@index([lessonId])
+  @@index([quizType])
+}
+
+enum QuizType {
+  ENTRY_QUIZ
+  LESSON_QUIZ
+  FINAL_EXAM
+  PRACTICE
+}
+
+model Question {
+  id             String       @id @default(cuid())
+  quizId         String
+  questionType   QuestionType
+  question       String       @db.Text
+  orderIndex     Int
+  points         Int          @default(1)
+  
+  // MCQ specific fields
+  options        Json? // { "A": "option1", "B": "option2", ... }
+  correctAnswer  String? // For MCQ: "A", "B", etc.
+  
+  // Code question specific fields
+  testCases      Json? // Array of { input, expectedOutput }
+  starterCode    String?      @db.Text
+  
+  // Text question specific
+  maxLength      Int?
+  
+  explanation    String?      @db.Text
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  // Relations
+  quiz    Quiz              @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  answers QuestionAnswer[]
+
+  @@unique([quizId, orderIndex])
+  @@index([quizId])
+}
+
+enum QuestionType {
+  MULTIPLE_CHOICE
+  TEXT
+  CODE
+  FILE_UPLOAD
+}
+
+model QuizAttempt {
+  id            String    @id @default(cuid())
+  userId        String
+  quizId        String
+  score         Int
+  totalPoints   Int
+  isPassed      Boolean
+  trackAssigned Track? // Only for entry quiz
+  startedAt     DateTime  @default(now())
+  completedAt   DateTime?
+
+  // Relations
+  user    User             @relation(fields: [userId], references: [id])
+  quiz    Quiz             @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  answers QuestionAnswer[]
+
+  @@index([userId])
+  @@index([quizId])
+}
+
+model QuestionAnswer {
+  id          String   @id @default(cuid())
+  attemptId   String
+  questionId  String
+  answer      String   @db.Text // JSON for complex answers
+  isCorrect   Boolean?
+  pointsEarned Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  // Relations
+  attempt  QuizAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question Question    @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, questionId])
+  @@index([attemptId])
+  @@index([questionId])
+}
+
+model AssessmentAttempt {
+  id          String              @id @default(cuid())
+  userId      String
+  courseId    String
+  status      AssessmentStatus    @default(PENDING)
+  score       Int?
+  feedback    String?             @db.Text
+  submittedAt DateTime            @default(now())
+  gradedAt    DateTime?
+
+  // Relations
+  user User @relation(fields: [userId], references: [id])
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([courseId])
+  @@index([status])
+}
+
+enum AssessmentStatus {
+  PENDING
+  GRADING
+  PASSED
+  FAILED
+}
+
+// ============================================
+// AI TUTOR
+// ============================================
+
+model TutorConversation {
+  id        String   @id @default(cuid())
+  userId    String
+  courseId  String
+  lessonId  String?
+  messages  Json     // Array of { role: 'user' | 'assistant', content: string, timestamp: string }
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user   User    @relation(fields: [userId], references: [id])
+  course Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lesson Lesson? @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([userId, courseId])
+  @@index([lessonId])
+}
+
+model TutorSession {
+  id        String          @id @default(cuid())
+  userId    String
+  courseId  String?
+  lessonId  String?
+  startedAt DateTime        @default(now())
+  endedAt   DateTime?
+
+  // Relations
+  user     User            @relation(fields: [userId], references: [id])
+  messages TutorMessage[]
+
+  @@index([userId])
+  @@index([courseId])
+}
+
+model TutorMessage {
+  id        String   @id @default(cuid())
+  sessionId String
+  role      String // "user" or "assistant"
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+
+  // Relations
+  session TutorSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+}
+
+// ============================================
+// EMBEDDING CACHE (for semantic search)
+// ============================================
+
+model EmbeddingCache {
+  id          String   @id @default(cuid())
+  contentType String   // "lesson", "course", "module"
+  contentId   String
+  contentHash String   @unique // Hash of original content to detect changes
+  vector      String   // Base64 encoded float32 array
+  dimension   Int      @default(768)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([contentType, contentId])
+  @@index([contentType])
+  @@index([contentId])
+}
